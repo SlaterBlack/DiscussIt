@@ -7,6 +7,7 @@ export interface AgentConfig {
   provider: Provider
   model: string
   modelCapabilities?: ModelCapabilities
+  tags?: string[]
   knowledge: string
   skills: string
   instructions: string

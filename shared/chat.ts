@@ -125,6 +125,25 @@ export function normalizeModelCapabilities(value: unknown): ModelCapabilities | 
   )
 }
 
+export const MAX_AGENT_TAGS = 20
+export const MAX_AGENT_TAG_LENGTH = 40
+
+export function normalizeAgentTags(value: unknown): string[] | null {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > MAX_AGENT_TAGS) return null
+
+  const tags = new Map<string, string>()
+  for (const valueTag of value) {
+    if (typeof valueTag !== 'string') return null
+    const tag = valueTag.trim().replace(/\s+/g, ' ')
+    if (!tag) continue
+    if (tag.length > MAX_AGENT_TAG_LENGTH) return null
+    const key = tag.toLocaleLowerCase()
+    if (!tags.has(key)) tags.set(key, tag)
+  }
+  return [...tags.values()]
+}
+
 export function modelCapabilityLabels(capabilities?: ModelCapabilities): string[] {
   const labels: string[] = []
   if (capabilities?.supportsDecisionRouting) labels.push('Decision routing')

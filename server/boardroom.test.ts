@@ -36,6 +36,31 @@ test('parses a boardroom request and supplies the default Orchestrator and round
   assert.equal(input.facilitatorId, agent.id)
   assert.equal(input.agentRoles?.[orchestrator.id], 'director')
   assert.equal(input.agents[1].provider, 'openai')
+  assert.deepEqual(input.agents[1].tags, [])
+})
+
+test('preserves normalized agent tags and rejects invalid tag lists', () => {
+  const input = parseBoardroomInput({
+    task: 'Review the launch plan',
+    agents: [
+      { ...orchestrator, tags: ['Project: SplatIt', ' project: splatit '] },
+      { ...agent, tags: ['Image Generator'] },
+    ],
+  })
+
+  assert.deepEqual(input.agents[0].tags, ['Project: SplatIt'])
+  assert.deepEqual(input.agents[1].tags, ['Image Generator'])
+  assert.throws(
+    () =>
+      parseBoardroomInput({
+        task: 'Review the launch plan',
+        agents: [
+          orchestrator,
+          { ...agent, tags: ['x'.repeat(41)] },
+        ],
+      }),
+    /invalid tags/,
+  )
 })
 
 test('streams Anthropic advisor and synthesis deltas before their completed events', async () => {
@@ -262,6 +287,76 @@ test('uses the OpenRouter Decisions API for Gemini Decision 1 Orchestrator routi
     globalThis.fetch = originalFetch
     if (previousApiKey === undefined) delete process.env.OPENROUTER_API_KEY
     else process.env.OPENROUTER_API_KEY = previousApiKey
+  }
+})
+
+test('skips team synthesis when the Orchestrator routes a request to one agent', async () => {
+  const originalFetch = globalThis.fetch
+  const previousOpenRouterKey = process.env.OPENROUTER_API_KEY
+  const previousGeminiKey = process.env.GEMINI_API_KEY
+  process.env.OPENROUTER_API_KEY = 'decision-routing-test-key'
+  process.env.GEMINI_API_KEY = 'gemini-streaming-test-key'
+  let decisionState: unknown
+  let modelRequests = 0
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith('/decisions')) {
+      decisionState = JSON.parse(String(init?.body)) as Record<string, unknown>
+      return new Response(JSON.stringify({
+        answers: {
+          agent_0: { type: 'choice', choice: 'advisor', confidence: 0.92 },
+        },
+      }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    modelRequests += 1
+    return new Response(
+      `data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'A direct answer.' }] } }] })}\n\n`,
+      {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      },
+    )
+  }
+
+  try {
+    const events: import('../shared/boardroom.ts').BoardroomEvent[] = []
+    await runBoardroom(
+      {
+        task: 'What is the capital of France?',
+        agents: [
+          {
+            ...orchestrator,
+            provider: 'openrouter',
+            model: 'google/gemini-decision-1',
+            modelCapabilities: { supportsDecisionRouting: true },
+          },
+          { ...agent, provider: 'gemini', model: 'gemini-4-hydrogen' },
+        ],
+        rounds: 1,
+        facilitatorId: agent.id,
+        synthesize: true,
+        agentRoles: { orchestrator: 'director', strategy: 'advisor' },
+      },
+      (event) => events.push(event),
+      new AbortController().signal,
+    )
+
+    const routingRequest = decisionState as { state?: unknown[]; questions?: Record<string, { instructions: string }> }
+    assert.match(JSON.stringify(routingRequest.state), /exactly one responder/)
+    assert.match(routingRequest.questions?.agent_0.instructions ?? '', /do not select a Synthesizer/)
+    assert.equal(modelRequests, 1)
+    assert.equal(events.filter((event) => event.type === 'turn_complete').length, 1)
+    assert.equal(events.some((event) => event.type.startsWith('synthesis_')), false)
+    assert.equal(events.at(-1)?.type, 'done')
+  } finally {
+    globalThis.fetch = originalFetch
+    if (previousOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY
+    else process.env.OPENROUTER_API_KEY = previousOpenRouterKey
+    if (previousGeminiKey === undefined) delete process.env.GEMINI_API_KEY
+    else process.env.GEMINI_API_KEY = previousGeminiKey
   }
 })
 

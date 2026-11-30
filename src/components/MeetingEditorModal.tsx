@@ -53,6 +53,7 @@ function MeetingEditorModal({ agents, meeting, onClose, onSave }: MeetingEditorM
     meeting?.agents.map((agent) => agent.id) ??
     agents.slice(0, 5).map((agent) => agent.id),
   )
+  const [tagFilter, setTagFilter] = useState('')
   const [orchestratorId, setOrchestratorId] = useState(
     () =>
       meeting?.agents.find((agent) => meeting?.agentRoles[agent.id] === 'director')?.id ??
@@ -66,6 +67,20 @@ function MeetingEditorModal({ agents, meeting, onClose, onSave }: MeetingEditorM
     () => availableAgents.filter((agent) => selectedIds.includes(agent.id)),
     [availableAgents, selectedIds],
   )
+  const availableTags = [...new Map(
+    availableAgents
+      .flatMap((agent) => agent.tags ?? [])
+      .map((tag) => [tag.toLocaleLowerCase(), tag]),
+  ).values()].sort((first, second) => first.localeCompare(second))
+  const activeTagFilter =
+    availableTags.find(
+      (tag) => tag.toLocaleLowerCase() === tagFilter.toLocaleLowerCase(),
+    ) ?? ''
+  const visibleAgents = activeTagFilter
+    ? availableAgents.filter((agent) =>
+        agent.tags?.some((tag) => tag.toLocaleLowerCase() === activeTagFilter.toLocaleLowerCase()),
+      )
+    : availableAgents
   const orchestratorOptions = selectedAgents.filter(
     (agent) => agent.provider !== 'magnific' || isDecisionRoutingAgent(agent),
   )
@@ -152,8 +167,8 @@ function MeetingEditorModal({ agents, meeting, onClose, onSave }: MeetingEditorM
         </label>
         <p className="field-hint">
           {chatType === 'informational'
-            ? 'The Orchestrator routes each message to agents based on their capabilities. Start with @{agent name} to address one agent directly.'
-            : 'Build a document through agent contributions, then preview and export it as a PDF.'}
+            ? 'The Orchestrator routes each message to the best-fit agent or team. Start with @{agent name} to address one agent directly.'
+            : 'Build a document with one or more agents, then preview and export it as a PDF.'}
         </p>
         <label className="modal-field">
           {chatType === 'document'
@@ -179,38 +194,62 @@ function MeetingEditorModal({ agents, meeting, onClose, onSave }: MeetingEditorM
               There are no agents yet. Add an agent from the Agents tab first.
             </p>
           ) : (
-            <div className="participant-list">
-              {availableAgents.map((agent) => {
-                const selected = selectedIds.includes(agent.id)
-                return (
-                  <div className="participant-option" key={agent.id}>
-                    <label className="participant-choice">
-                      <input
-                        checked={selected}
-                        onChange={() => toggleAgent(agent.id)}
-                        type="checkbox"
-                      />
-                      <span className="participant-initial">
-                        {agent.name.trim().charAt(0).toUpperCase() || 'A'}
-                      </span>
-                      <span className="participant-description">
-                        <strong>{agent.name || 'Unnamed agent'}</strong>
-                        <span>{agent.role} · {providerLabel(agent.provider)}</span>
-                        {selected && (
-                          <span aria-label="Model capabilities" className="model-capability-list">
-                            {modelCapabilityLabels(agent.modelCapabilities).length > 0
-                              ? modelCapabilityLabels(agent.modelCapabilities).map((capability) => (
-                                  <span key={capability}>{capability}</span>
-                                ))
-                              : <span>Text only</span>}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                  </div>
-                )
-              })}
-            </div>
+            <>
+              {availableTags.length > 0 && (
+                <label className="participant-tag-filter">
+                  Filter advisors by tag
+                  <select
+                    aria-label="Filter advisors by tag"
+                    onChange={(event) => setTagFilter(event.target.value)}
+                    value={activeTagFilter}
+                  >
+                    <option value="">All advisors</option>
+                    {availableTags.map((tag) => (
+                      <option key={tag} value={tag}>{tag}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className="participant-list">
+                {visibleAgents.map((agent) => {
+                  const selected = selectedIds.includes(agent.id)
+                  return (
+                    <div className="participant-option" key={agent.id}>
+                      <label className="participant-choice">
+                        <input
+                          checked={selected}
+                          onChange={() => toggleAgent(agent.id)}
+                          type="checkbox"
+                        />
+                        <span className="participant-initial">
+                          {agent.name.trim().charAt(0).toUpperCase() || 'A'}
+                        </span>
+                        <span className="participant-description">
+                          <strong>{agent.name || 'Unnamed agent'}</strong>
+                          <span>{agent.role} · {providerLabel(agent.provider)}</span>
+                          {(agent.tags?.length ?? 0) > 0 && (
+                            <span aria-label="Advisor tags" className="advisor-tag-list">
+                              {agent.tags?.map((tag) => (
+                                <span className="advisor-tag" key={tag}>{tag}</span>
+                              ))}
+                            </span>
+                          )}
+                          {selected && (
+                            <span aria-label="Model capabilities" className="model-capability-list">
+                              {modelCapabilityLabels(agent.modelCapabilities).length > 0
+                                ? modelCapabilityLabels(agent.modelCapabilities).map((capability) => (
+                                    <span key={capability}>{capability}</span>
+                                  ))
+                                : <span>Text only</span>}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
           )}
         </fieldset>
         {selectionError && <p className="form-error" role="alert">{selectionError}</p>}
@@ -242,7 +281,7 @@ function MeetingEditorModal({ agents, meeting, onClose, onSave }: MeetingEditorM
                   isDecisionRoutingAgent(agent),
               )
                 ? 'Gemini Decision 1 uses OpenRouter’s structured Decisions API to select agents; it does not write chat replies.'
-                : 'The Orchestrator routes each request to agents based on their model capabilities.'}
+                : 'The Orchestrator chooses one agent for straightforward requests or a team when multiple perspectives help.'}
             </span>
           </label>
         )}

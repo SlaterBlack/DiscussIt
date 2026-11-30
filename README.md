@@ -44,9 +44,13 @@ are made server-side.
   up to five agents from the roster. Each boardroom needs one text-capable
   **Orchestrator** and at least one other text-capable agent.
 - Use the **Agents** tab to add, edit, or delete agent profiles. Configure each
-  agent's provider, model ID, perspective, knowledge, skills, and instructions.
-  Model capabilities such as image input, image generation, image processing,
-  and web search are shown on the profile and derived from the selected model.
+  agent's provider, model ID, perspective, knowledge, skills, instructions,
+  and comma-separated tags. Use project tags such as `Project: SplatIt` or role
+  tags such as `Orchestrator` and `Image Generator` to filter advisors in the
+  roster and boardroom picker. Tags organize profiles; boardroom roles and model
+  capabilities remain separately configured. Model capabilities such as image
+  input, image generation, image processing, and web search are shown on the
+  profile and derived from the selected model.
 - OpenRouter agents use the OpenAI-compatible API. Enter the provider-prefixed
   model slug from your OpenRouter model catalog (for example,
   `openai/gpt-4o-mini`).
@@ -62,9 +66,12 @@ are made server-side.
   charges; check Google AI Studio pricing and quotas.
 - The Orchestrator makes one routing request per message and assigns temporary
   roles to the smallest effective sequence of up to three agents, constrained
-  by their model capabilities. Start a message with `@{agent name}` to address
-  one agent directly; for example, `@{Bonnie Green} assess the low-carbon
-  options`. Follow-up messages include the earlier conversation for context.
+  by their model capabilities. A straightforward request can go to one agent
+  directly; the Orchestrator uses multiple responders and a team synthesis only
+  when additional perspectives help. Start a message with `@{agent name}` to
+  address one agent directly; for example, `@{Bonnie Green} assess the
+  low-carbon options`. Follow-up messages include the earlier conversation for
+  context.
 - Agent replies and facilitator synthesis stream into the chat as they are
   generated. Internal Orchestrator routing and memory compaction remain
   non-streamed; streaming changes when text appears, not the model calls or
@@ -83,12 +90,12 @@ are made server-side.
   18,000 characters across a message. Scanned PDFs and image-only content are
   not OCR-processed.
 - Report/document-building chats have **Chat** and **Report preview** tabs.
-  The Orchestrator routes each turn and the team synthesizes the chat. Choose
-  **Generate report** beneath a team synthesis to create a scope document,
-  review document, or custom report. The agents contribute relevant sections,
-  and the Orchestrator selects an agent to assemble the final report. Configure
-  company style rules in agent instructions or knowledge. Downloading a saved
-  PDF makes no provider request.
+  The Orchestrator routes each turn and uses a team synthesis when multiple
+  agent perspectives are useful. Choose **Generate report** beneath a team
+  synthesis to create a scope document, review document, or custom report. The
+  agents contribute relevant sections, and the Orchestrator selects an agent to
+  assemble the final report. Configure company style rules in agent instructions
+  or knowledge. Downloading a saved PDF makes no provider request.
 - Image-processing-capable services such as Magnific can upscale PNG, JPEG, or
   WebP images (2x–16x); uploads are sent to Magnific and may incur charges.
 

@@ -4,7 +4,12 @@ import type {
   Provider,
   ProviderModel,
 } from '../../shared/boardroom'
-import { modelCapabilityLabels } from '../../shared/chat'
+import {
+  MAX_AGENT_TAGS,
+  MAX_AGENT_TAG_LENGTH,
+  modelCapabilityLabels,
+  normalizeAgentTags,
+} from '../../shared/chat'
 import { createId } from '../createId'
 import Modal from './Modal'
 
@@ -84,6 +89,7 @@ function AgentEditorModal({ agent, onClose, onSave, onDelete }: AgentEditorModal
       provider: 'openai',
       model: defaultModel('openai'),
       modelCapabilities: {},
+      tags: [],
       knowledge: '',
       skills: '',
       instructions: '',
@@ -95,6 +101,8 @@ function AgentEditorModal({ agent, onClose, onSave, onDelete }: AgentEditorModal
     models: [],
     error: '',
   }))
+  const [tagsText, setTagsText] = useState(agent?.tags?.join(', ') ?? '')
+  const [tagsError, setTagsError] = useState('')
   const models =
     providerModelState.provider === draft.provider ? providerModelState.models : []
   const modelStatus =
@@ -153,11 +161,19 @@ function AgentEditorModal({ agent, onClose, onSave, onDelete }: AgentEditorModal
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const tags = normalizeAgentTags(tagsText.split(','))
+    if (!tags) {
+      setTagsError(
+        `Use at most ${MAX_AGENT_TAGS} tags, with no tag longer than ${MAX_AGENT_TAG_LENGTH} characters.`,
+      )
+      return
+    }
     onSave({
       ...draft,
       name: draft.name.trim(),
       role: draft.role.trim(),
       model: draft.model.trim(),
+      tags,
       modelCapabilities:
         models.find((model) => model.id === draft.model)
           ? modelCapabilities(models.find((model) => model.id === draft.model))
@@ -271,6 +287,23 @@ function AgentEditorModal({ agent, onClose, onSave, onDelete }: AgentEditorModal
             </span>
           </div>
         </div>
+
+        <label className="modal-field">
+          Tags
+          <input
+            maxLength={MAX_AGENT_TAGS * (MAX_AGENT_TAG_LENGTH + 1) - 1}
+            onChange={(event) => {
+              setTagsText(event.target.value)
+              setTagsError('')
+            }}
+            placeholder="e.g. Project: SplatIt, Orchestrator, Image Generator"
+            value={tagsText}
+          />
+          <span className="field-hint">
+            Separate tags with commas. Tags organize and filter profiles; boardroom roles and model capabilities are configured separately.
+          </span>
+          {tagsError && <span className="form-error" role="alert">{tagsError}</span>}
+        </label>
 
         <label className="modal-field">
           Knowledge

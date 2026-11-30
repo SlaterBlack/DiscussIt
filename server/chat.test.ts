@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentConfig, ChatAgentRole } from '../shared/boardroom.ts'
 import {
+  normalizeAgentTags,
   normalizeChatAgentRoles,
   resolveAgentMention,
 } from '../shared/chat.ts'
@@ -23,6 +24,17 @@ const clyde: AgentConfig = {
   name: 'Clyde',
   role: 'Finance-focused architect',
 }
+
+test('normalizes optional advisor tags and enforces tag limits', () => {
+  assert.deepEqual(normalizeAgentTags(undefined), [])
+  assert.deepEqual(
+    normalizeAgentTags([' Project: SplatIt ', 'project: splatit', '', 'Image Generator']),
+    ['Project: SplatIt', 'Image Generator'],
+  )
+  assert.equal(normalizeAgentTags(new Array(21).fill('tag')), null)
+  assert.equal(normalizeAgentTags(['x'.repeat(41)]), null)
+  assert.equal(normalizeAgentTags(['valid', 42]), null)
+})
 
 test('resolves braced advisor mentions with names containing spaces', () => {
   const mention = resolveAgentMention(

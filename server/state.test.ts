@@ -81,7 +81,7 @@ test('persists shared boardroom state and merges legacy imports without overwrit
   assert.equal(secondImport.agents[1].name, 'Bonnie')
 
   const updated = await updateBoardroomState(
-    { agents: [{ ...agent, name: 'Updated strategy' }] },
+    { agents: [{ ...agent, name: 'Updated strategy', tags: [] }] },
     filePath,
   )
   assert.equal(updated.revision, 3)
@@ -97,6 +97,24 @@ test('rejects invalid boardroom state patches', () => {
     /Agents contains an invalid entry/,
   )
   assert.throws(() => parseBoardroomStatePatch({}), /Provide agents or meetings/)
+})
+
+test('preserves advisor tags and defaults older profiles to no tags', () => {
+  const tagged = parseBoardroomStatePatch({
+    agents: [{ ...agent, tags: ['Project: SplatIt', 'Image Generator'] }],
+  })
+  assert.deepEqual(tagged.agents?.[0].tags, ['Project: SplatIt', 'Image Generator'])
+
+  const legacy = parseBoardroomStatePatch({ agents: [agent] })
+  assert.deepEqual(legacy.agents?.[0].tags, [])
+
+  assert.throws(
+    () =>
+      parseBoardroomStatePatch({
+        agents: [{ ...agent, tags: ['x'.repeat(41)] }],
+      }),
+    /Agents contains an invalid entry/,
+  )
 })
 
 test('validates chat messages and upgrades legacy meetings to structured discussions', () => {

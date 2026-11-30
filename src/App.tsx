@@ -28,6 +28,7 @@ import {
   isTextGenerationAgent,
   modelCapabilityLabels,
   normalizeChatAgentRoles,
+  normalizeAgentTags,
   normalizeModelCapabilities,
 } from '../shared/chat'
 import discussItLogo from './assets/DiscussIt_64.png'
@@ -106,7 +107,8 @@ function normalizeAgent(value: unknown): AgentConfig | null {
   }
 
   const modelCapabilities = normalizeModelCapabilities(value.modelCapabilities)
-  if (!modelCapabilities) return null
+  const tags = normalizeAgentTags(value.tags)
+  if (!modelCapabilities || !tags) return null
   const provider: Provider =
     value.provider === 'gemini'
       ? 'gemini'
@@ -124,6 +126,7 @@ function normalizeAgent(value: unknown): AgentConfig | null {
     modelCapabilities,
     provider,
     model: value.model,
+    tags,
     knowledge: typeof value.knowledge === 'string' ? value.knowledge : '',
     skills: typeof value.skills === 'string' ? value.skills : '',
     instructions: typeof value.instructions === 'string' ? value.instructions : '',
@@ -462,6 +465,7 @@ function App() {
   const [editingAgent, setEditingAgent] = useState<AgentConfig | null>(null)
   const [showMeetingModal, setShowMeetingModal] = useState(false)
   const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null)
+  const [agentTagFilter, setAgentTagFilter] = useState('')
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -711,6 +715,21 @@ function App() {
     setEditingMeeting(null)
   }
 
+  function deleteMeeting(meetingId: string) {
+    const meeting = meetingsRef.current.find((current) => current.id === meetingId)
+    if (
+      !meeting ||
+      !window.confirm(
+        `Delete "${meeting.name}"? This permanently removes its chat history and reports.`,
+      )
+    ) {
+      return
+    }
+    persistMeetings(meetingsRef.current.filter((current) => current.id !== meetingId))
+    if (activeMeetingId === meetingId) setActiveMeetingId(null)
+    setEditingMeeting((current) => current?.id === meetingId ? null : current)
+  }
+
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setAuthError('')
@@ -768,6 +787,23 @@ function App() {
   const completedMeetings = meetings.filter(
     (meeting) => meeting.mode !== 'chat' && meeting.status === 'completed',
   )
+  const agentTags = [...new Map(
+    agents
+      .flatMap((agent) => agent.tags ?? [])
+      .map((tag) => [tag.toLocaleLowerCase(), tag]),
+  ).values()]
+    .sort((first, second) => first.localeCompare(second))
+  const activeAgentTagFilter =
+    agentTags.find(
+      (tag) => tag.toLocaleLowerCase() === agentTagFilter.toLocaleLowerCase(),
+    ) ?? ''
+  const filteredAgents = activeAgentTagFilter
+    ? agents.filter((agent) =>
+        agent.tags?.some(
+          (tag) => tag.toLocaleLowerCase() === activeAgentTagFilter.toLocaleLowerCase(),
+        ),
+      )
+    : agents
 
   if (authState !== 'authenticated') {
     return (
@@ -927,11 +963,15 @@ function App() {
                 <MeetingSection
                   meetings={activeMeetings}
                   title="Ongoing boardrooms"
+                  onDelete={deleteMeeting}
+                  onEdit={setEditingMeeting}
                   onOpen={setActiveMeetingId}
                 />
                 <MeetingSection
                   meetings={completedMeetings}
                   title="Completed legacy meetings"
+                  onDelete={deleteMeeting}
+                  onEdit={setEditingMeeting}
                   onOpen={setActiveMeetingId}
                 />
                 {meetings.length === 0 && (
@@ -989,20 +1029,41 @@ function App() {
                 </button>
               </div>
             ) : (
-              <div className="agent-grid">
-                {agents.map((agent, index) => (
-                  <AgentCard
-                    agent={agent}
-                    index={index}
-                    key={agent.id}
-                    onEdit={() => {
-                      setEditingAgent(agent)
-                      setShowAgentModal(true)
-                    }}
-                    onDelete={() => deleteAgent(agent.id)}
-                  />
-                ))}
-              </div>
+              <>
+                {agentTags.length > 0 && (
+                  <label className="agent-tag-filter" htmlFor="agent-tag-filter">
+                    Filter advisors by tag
+                    <select
+                      id="agent-tag-filter"
+                      onChange={(event) => setAgentTagFilter(event.target.value)}
+                      value={activeAgentTagFilter}
+                    >
+                      <option value="">All advisors</option>
+                      {agentTags.map((tag) => (
+                        <option key={tag} value={tag}>{tag}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {filteredAgents.length > 0 ? (
+                  <div className="agent-grid">
+                    {filteredAgents.map((agent) => (
+                      <AgentCard
+                        agent={agent}
+                        index={agents.indexOf(agent)}
+                        key={agent.id}
+                        onEdit={() => {
+                          setEditingAgent(agent)
+                          setShowAgentModal(true)
+                        }}
+                        onDelete={() => deleteAgent(agent.id)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="agent-filter-empty">No advisors match this tag.</p>
+                )}
+              </>
             )}
             <p className="agent-library-note">
               Saving agent edits updates their settings in existing boardrooms.
@@ -1047,10 +1108,18 @@ function App() {
 interface MeetingSectionProps {
   meetings: Meeting[]
   title: string
+  onDelete: (meetingId: string) => void
+  onEdit: (meeting: Meeting) => void
   onOpen: (meetingId: string) => void
 }
 
-function MeetingSection({ meetings, title, onOpen }: MeetingSectionProps) {
+function MeetingSection({
+  meetings,
+  title,
+  onDelete,
+  onEdit,
+  onOpen,
+}: MeetingSectionProps) {
   if (meetings.length === 0) return null
 
   return (
@@ -1061,46 +1130,160 @@ function MeetingSection({ meetings, title, onOpen }: MeetingSectionProps) {
       </div>
       <div className="meeting-grid">
         {meetings.map((meeting) => (
-          <button
-            className="meeting-card"
+          <MeetingCard
             key={meeting.id}
-            onClick={() => onOpen(meeting.id)}
-            type="button"
-          >
-            <div className="meeting-card-top">
-              <span className={`meeting-status status-${meeting.status}`}>
-                {meeting.mode === 'chat'
-                  ? meeting.status === 'running'
-                    ? 'Responding'
-                    : 'Chat open'
-                  : meetingStatusLabel(meeting.status)}
-              </span>
-              {meeting.mode === 'chat' && (
-                <span className="meeting-mode-badge">
-                  {meeting.chatType === 'document' ? 'REPORT CHAT' : 'INFO CHAT'}
-                </span>
-              )}
-              <span className="meeting-date">{formatDate(meeting.updatedAt)}</span>
-            </div>
-            <h3>{meeting.name}</h3>
-            <p className="meeting-card-task">{meeting.task}</p>
-            <div className="meeting-card-footer">
-              <span className="meeting-agent-stack">
-                {meeting.agents.slice(0, 4).map((agent) => (
-                  <span className="stack-avatar" key={agent.id} title={agent.name}>
-                    {agent.name.trim().charAt(0).toUpperCase() || 'A'}
-                  </span>
-                ))}
-              </span>
-              <span className="meeting-card-count">
-                {meeting.agents.length} {meeting.agents.length === 1 ? 'agent' : 'agents'}
-              </span>
-              <span className="meeting-card-arrow" aria-hidden="true">↗</span>
-            </div>
-          </button>
+            meeting={meeting}
+            onDelete={() => onDelete(meeting.id)}
+            onEdit={() => onEdit(meeting)}
+            onOpen={() => onOpen(meeting.id)}
+          />
         ))}
       </div>
     </section>
+  )
+}
+
+interface MeetingCardProps {
+  meeting: Meeting
+  onDelete: () => void
+  onEdit: () => void
+  onOpen: () => void
+}
+
+function MeetingCard({ meeting, onDelete, onEdit, onOpen }: MeetingCardProps) {
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuId = `meeting-actions-${meeting.id}`
+
+  useEffect(() => {
+    if (!isMenuOpen) return
+
+    function closeFromOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) {
+        setIsMenuOpen(false)
+      }
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsMenuOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', closeFromOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeFromOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [isMenuOpen])
+
+  useEffect(() => {
+    if (isMenuOpen) {
+      menuRef.current
+        ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+        ?.focus()
+    }
+  }, [isMenuOpen])
+
+  return (
+    <article className="meeting-card">
+      <button className="meeting-card-open" onClick={onOpen} type="button">
+        <div className="meeting-card-top">
+          <span className={`meeting-status status-${meeting.status}`}>
+            {meeting.mode === 'chat'
+              ? meeting.status === 'running'
+                ? 'Responding'
+                : 'Chat open'
+              : meetingStatusLabel(meeting.status)}
+          </span>
+          {meeting.mode === 'chat' && (
+            <span className="meeting-mode-badge">
+              {meeting.chatType === 'document' ? 'REPORT CHAT' : 'INFO CHAT'}
+            </span>
+          )}
+          <span className="meeting-date">{formatDate(meeting.updatedAt)}</span>
+        </div>
+        <h3>{meeting.name}</h3>
+        <p className="meeting-card-task">{meeting.task}</p>
+        <div className="meeting-card-footer">
+          <span className="meeting-agent-stack">
+            {meeting.agents.slice(0, 4).map((agent) => (
+              <span className="stack-avatar" key={agent.id} title={agent.name}>
+                {agent.name.trim().charAt(0).toUpperCase() || 'A'}
+              </span>
+            ))}
+          </span>
+          <span className="meeting-card-count">
+            {meeting.agents.length} {meeting.agents.length === 1 ? 'agent' : 'agents'}
+          </span>
+        </div>
+      </button>
+      <div className="meeting-card-actions" ref={menuRef}>
+        <button
+          aria-controls={isMenuOpen ? menuId : undefined}
+          aria-expanded={isMenuOpen}
+          aria-haspopup="menu"
+          aria-label={`Actions for ${meeting.name}`}
+          className="meeting-card-menu-trigger"
+          onClick={() => setIsMenuOpen((open) => !open)}
+          ref={triggerRef}
+          type="button"
+        >
+          <svg aria-hidden="true" fill="currentColor" viewBox="0 0 16 16">
+            <circle cx="3" cy="8" r="1.25" />
+            <circle cx="8" cy="8" r="1.25" />
+            <circle cx="13" cy="8" r="1.25" />
+          </svg>
+        </button>
+        {isMenuOpen && (
+          <div
+            className="meeting-card-menu"
+            id={menuId}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+              const items = Array.from(
+                event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+              )
+              if (items.length === 0) return
+              event.preventDefault()
+              const activeIndex = items.findIndex((item) => item === document.activeElement)
+              const direction = event.key === 'ArrowDown' ? 1 : -1
+              const nextIndex =
+                activeIndex < 0
+                  ? 0
+                  : (activeIndex + direction + items.length) % items.length
+              items[nextIndex]?.focus()
+            }}
+            role="menu"
+          >
+            <button
+              onClick={() => {
+                setIsMenuOpen(false)
+                onEdit()
+              }}
+              role="menuitem"
+              type="button"
+            >
+              Edit
+            </button>
+            <button
+              className="meeting-card-delete"
+              onClick={() => {
+                setIsMenuOpen(false)
+                onDelete()
+              }}
+              role="menuitem"
+              type="button"
+            >
+              Delete
+            </button>
+          </div>
+        )}
+      </div>
+    </article>
   )
 }
 
@@ -1127,6 +1310,13 @@ function AgentCard({ agent, index, onEdit, onDelete }: AgentCardProps) {
                 ))
               : <span>Text only</span>}
           </div>
+          {(agent.tags?.length ?? 0) > 0 && (
+            <div aria-label="Advisor tags" className="agent-tag-list">
+              {agent.tags?.map((tag) => (
+                <span className="advisor-tag" key={tag}>{tag}</span>
+              ))}
+            </div>
+          )}
         </div>
         <button className="secondary-button" onClick={onEdit} type="button">Edit</button>
       </div>

@@ -21,6 +21,7 @@ import {
   isDecisionRoutingAgent,
   isTextGenerationAgent,
   isBoardroomImageSource,
+  normalizeAgentTags,
   normalizeChatAgentRoles,
   normalizeModelCapabilities,
 } from '../shared/chat.ts'
@@ -78,7 +79,8 @@ function readAgent(value: unknown): AgentConfig | null {
   }
 
   const modelCapabilities = normalizeModelCapabilities(value.modelCapabilities)
-  if (!modelCapabilities) return null
+  const tags = normalizeAgentTags(value.tags)
+  if (!modelCapabilities || !tags) return null
   const provider: Provider = value.provider
   return {
     id: value.id,
@@ -87,6 +89,7 @@ function readAgent(value: unknown): AgentConfig | null {
     modelCapabilities,
     provider,
     model: value.model,
+    tags,
     knowledge: value.knowledge,
     skills: value.skills,
     instructions: value.instructions,

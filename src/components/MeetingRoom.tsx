@@ -1700,7 +1700,7 @@ function MeetingRoom({ meeting, providers, onBack, onEdit, onUpdate }: MeetingRo
                   ? 'Orchestrator selects 1–3 roles'
                   : 'Direct advisor replies · @name for one'
                 : hasDirector
-                  ? 'Orchestrator routing · team synthesis'
+                  ? 'Orchestrator routing · synthesis when useful'
                   : 'Ongoing chat · team synthesis'
               : `${meeting.rounds} discussion rounds`}
           </span>
@@ -2357,7 +2357,7 @@ function MeetingRoom({ meeting, providers, onBack, onEdit, onUpdate }: MeetingRo
                       ? 'Orchestrator routes 1–3 agents by capability'
                       : 'Direct agent replies'
                     : hasDirector
-                      ? 'Orchestrator routing · team synthesis'
+                      ? 'Orchestrator routing · synthesis when useful'
                       : `${advisorCount} advisor${advisorCount === 1 ? '' : 's'} + synthesis`}
                 </span>
               </div>
